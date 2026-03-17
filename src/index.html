@@ -1,0 +1,494 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <title>Screen Annotator</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+
+    html, body {
+      width: 100vw;
+      height: 100vh;
+      overflow: hidden;
+      background: transparent;
+      user-select: none;
+    }
+
+    #canvas {
+      position: fixed;
+      inset: 0;
+      cursor: crosshair;
+      touch-action: none;
+    }
+
+    /* ── Toolbar ── */
+    #toolbar {
+      position: fixed;
+      bottom: 32px;
+      left: 50%;
+      transform: translateX(-50%);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 10px 14px;
+      background: rgba(20, 20, 20, 0.88);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border-radius: 16px;
+      border: 1px solid rgba(255,255,255,0.12);
+      box-shadow: 0 8px 32px rgba(0,0,0,0.4);
+      z-index: 9999;
+      transition: opacity 0.2s;
+    }
+
+    #toolbar.hidden { opacity: 0; pointer-events: none; }
+
+    .sep {
+      width: 1px;
+      height: 24px;
+      background: rgba(255,255,255,0.15);
+      margin: 0 4px;
+    }
+
+    /* Mode toggle button */
+    #btn-mode {
+      padding: 7px 16px;
+      border-radius: 10px;
+      border: none;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      letter-spacing: 0.02em;
+      transition: all 0.15s;
+    }
+    #btn-mode.off {
+      background: rgba(255,255,255,0.12);
+      color: rgba(255,255,255,0.6);
+    }
+    #btn-mode.on {
+      background: #ef4444;
+      color: #fff;
+      box-shadow: 0 0 12px rgba(239,68,68,0.5);
+    }
+
+    /* Tool buttons */
+    .tool-btn {
+      width: 36px;
+      height: 36px;
+      border-radius: 10px;
+      border: 1.5px solid transparent;
+      background: transparent;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: all 0.12s;
+      font-size: 18px;
+      color: rgba(255,255,255,0.75);
+    }
+    .tool-btn:hover { background: rgba(255,255,255,0.1); }
+    .tool-btn.active {
+      background: rgba(255,255,255,0.15);
+      border-color: rgba(255,255,255,0.35);
+      color: #fff;
+    }
+
+    /* Color swatches */
+    .color-swatch {
+      width: 22px;
+      height: 22px;
+      border-radius: 50%;
+      border: 2px solid transparent;
+      cursor: pointer;
+      transition: transform 0.12s, border-color 0.12s;
+      flex-shrink: 0;
+    }
+    .color-swatch:hover { transform: scale(1.15); }
+    .color-swatch.active { border-color: #fff; transform: scale(1.1); }
+
+    /* Size slider */
+    #size-slider {
+      -webkit-appearance: none;
+      width: 80px;
+      height: 4px;
+      border-radius: 2px;
+      background: rgba(255,255,255,0.25);
+      outline: none;
+      cursor: pointer;
+    }
+    #size-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: #fff;
+      cursor: pointer;
+    }
+
+    /* Undo / Clear */
+    .action-btn {
+      padding: 6px 12px;
+      border-radius: 8px;
+      border: 1px solid rgba(255,255,255,0.18);
+      background: transparent;
+      color: rgba(255,255,255,0.7);
+      font-size: 12px;
+      cursor: pointer;
+      transition: all 0.12s;
+      white-space: nowrap;
+    }
+    .action-btn:hover {
+      background: rgba(255,255,255,0.1);
+      color: #fff;
+    }
+
+    /* HUD hint */
+    #hint {
+      position: fixed;
+      top: 20px;
+      left: 50%;
+      transform: translateX(-50%);
+      padding: 6px 16px;
+      background: rgba(20,20,20,0.75);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      border-radius: 20px;
+      color: rgba(255,255,255,0.55);
+      font-size: 12px;
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      pointer-events: none;
+      z-index: 9999;
+    }
+
+    /* Opacity badge */
+    #opacity-label {
+      color: rgba(255,255,255,0.45);
+      font-size: 11px;
+      min-width: 28px;
+      text-align: right;
+    }
+  </style>
+</head>
+<body>
+
+<canvas id="canvas"></canvas>
+
+<div id="hint">F9 — режим · F10 — очистить · F11 — выход</div>
+
+<div id="toolbar">
+  <!-- Mode -->
+  <button id="btn-mode" class="off">● Пауза</button>
+
+  <div class="sep"></div>
+
+  <!-- Tools -->
+  <button class="tool-btn active" id="tool-pen"   data-tool="pen"    title="Карандаш">✏️</button>
+  <button class="tool-btn"        id="tool-line"  data-tool="line"   title="Линия">╱</button>
+  <button class="tool-btn"        id="tool-rect"  data-tool="rect"   title="Прямоугольник">▭</button>
+  <button class="tool-btn"        id="tool-circle" data-tool="circle" title="Круг">○</button>
+  <button class="tool-btn"        id="tool-arrow" data-tool="arrow"  title="Стрелка">➜</button>
+  <button class="tool-btn"        id="tool-text"  data-tool="text"   title="Текст">T</button>
+  <button class="tool-btn"        id="tool-eraser" data-tool="eraser" title="Ластик">◻</button>
+
+  <div class="sep"></div>
+
+  <!-- Colors -->
+  <div id="colors" style="display:flex;gap:6px;align-items:center;">
+    <div class="color-swatch active" style="background:#ef4444" data-color="#ef4444"></div>
+    <div class="color-swatch" style="background:#f97316" data-color="#f97316"></div>
+    <div class="color-swatch" style="background:#facc15" data-color="#facc15"></div>
+    <div class="color-swatch" style="background:#4ade80" data-color="#4ade80"></div>
+    <div class="color-swatch" style="background:#60a5fa" data-color="#60a5fa"></div>
+    <div class="color-swatch" style="background:#a78bfa" data-color="#a78bfa"></div>
+    <div class="color-swatch" style="background:#f9fafb" data-color="#f9fafb"></div>
+  </div>
+
+  <div class="sep"></div>
+
+  <!-- Size -->
+  <input type="range" id="size-slider" min="1" max="40" value="4" />
+  <span id="opacity-label">4px</span>
+
+  <div class="sep"></div>
+
+  <!-- Actions -->
+  <button class="action-btn" id="btn-undo">↩ Undo</button>
+  <button class="action-btn" id="btn-clear">🗑 Clear</button>
+</div>
+
+<script>
+const { ipcRenderer } = require('electron')
+
+// ── State ──────────────────────────────────────────────────────────────
+const canvas = document.getElementById('canvas')
+const ctx    = canvas.getContext('2d')
+
+let annotating = false
+let tool       = 'pen'
+let color      = '#ef4444'
+let lineWidth  = 4
+let drawing    = false
+let startX, startY
+let snapshot   = null          // for shape preview
+let strokes    = []            // undo stack (each entry = ImageData)
+let textInput  = null          // active text input element
+let currentClickThrough = true // track current state to avoid spamming IPC
+
+// ── Dynamic click-through ──────────────────────────────────────────────
+// Check if element is part of interactive UI (toolbar, buttons, etc.)
+function isInteractiveEl(el) {
+  if (!el) return false
+  const toolbar = document.getElementById('toolbar')
+  if (toolbar && toolbar.contains(el)) return true
+  if (el === canvas && annotating) return true
+  if (textInput && (el === textInput || textInput.contains(el))) return true
+  return false
+}
+
+document.addEventListener('mousemove', (e) => {
+  const el = document.elementFromPoint(e.clientX, e.clientY)
+  const shouldPassThrough = !isInteractiveEl(el)
+  if (shouldPassThrough !== currentClickThrough) {
+    currentClickThrough = shouldPassThrough
+    ipcRenderer.send('set-click-through', shouldPassThrough)
+  }
+}, true)
+
+// ── Resize ─────────────────────────────────────────────────────────────
+function resizeCanvas() {
+  const img = ctx.getImageData(0, 0, canvas.width, canvas.height)
+  canvas.width  = window.innerWidth
+  canvas.height = window.innerHeight
+  ctx.putImageData(img, 0, 0)
+}
+resizeCanvas()
+window.addEventListener('resize', resizeCanvas)
+
+// ── IPC ────────────────────────────────────────────────────────────────
+ipcRenderer.on('toggle-mode', () => setMode(!annotating))
+ipcRenderer.on('clear-canvas', clearCanvas)
+
+// ── Mode ───────────────────────────────────────────────────────────────
+function setMode(on) {
+  annotating = on
+
+  const btn = document.getElementById('btn-mode')
+  if (on) {
+    btn.textContent = '● Аннотация'
+    btn.className = 'on'
+    canvas.style.cursor = 'crosshair'
+  } else {
+    btn.textContent = '● Пауза'
+    btn.className = 'off'
+    canvas.style.cursor = 'default'
+    finishText()
+  }
+}
+document.getElementById('btn-mode').addEventListener('click', () => setMode(!annotating))
+
+// ── Tools ──────────────────────────────────────────────────────────────
+document.querySelectorAll('.tool-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    finishText()
+    tool = btn.dataset.tool
+    document.querySelectorAll('.tool-btn').forEach(b => b.classList.remove('active'))
+    btn.classList.add('active')
+  })
+})
+
+// ── Colors ─────────────────────────────────────────────────────────────
+document.querySelectorAll('.color-swatch').forEach(sw => {
+  sw.addEventListener('click', () => {
+    color = sw.dataset.color
+    document.querySelectorAll('.color-swatch').forEach(s => s.classList.remove('active'))
+    sw.classList.add('active')
+  })
+})
+
+// ── Size ───────────────────────────────────────────────────────────────
+const sizeSlider = document.getElementById('size-slider')
+const sizeLabel  = document.getElementById('opacity-label')
+sizeSlider.addEventListener('input', () => {
+  lineWidth = parseInt(sizeSlider.value)
+  sizeLabel.textContent = lineWidth + 'px'
+})
+
+// ── Undo / Clear ───────────────────────────────────────────────────────
+document.getElementById('btn-undo').addEventListener('click', undo)
+document.getElementById('btn-clear').addEventListener('click', clearCanvas)
+
+function pushStroke() {
+  strokes.push(ctx.getImageData(0, 0, canvas.width, canvas.height))
+  if (strokes.length > 50) strokes.shift()
+}
+
+function undo() {
+  if (strokes.length === 0) return
+  const prev = strokes.pop()
+  ctx.putImageData(prev, 0, 0)
+}
+
+function clearCanvas() {
+  pushStroke()
+  ctx.clearRect(0, 0, canvas.width, canvas.height)
+}
+
+// ── Canvas CTX helpers ─────────────────────────────────────────────────
+function setupCtx() {
+  ctx.strokeStyle = tool === 'eraser' ? 'rgba(0,0,0,1)' : color
+  ctx.lineWidth   = tool === 'eraser' ? lineWidth * 3 : lineWidth
+  ctx.lineCap     = 'round'
+  ctx.lineJoin    = 'round'
+  if (tool === 'eraser') {
+    ctx.globalCompositeOperation = 'destination-out'
+  } else {
+    ctx.globalCompositeOperation = 'source-over'
+  }
+}
+
+// ── Arrow helper ───────────────────────────────────────────────────────
+function drawArrow(x1, y1, x2, y2) {
+  const angle = Math.atan2(y2 - y1, x2 - x1)
+  const len   = Math.hypot(x2 - x1, y2 - y1)
+  const hw    = Math.min(lineWidth * 5, len * 0.35)
+
+  ctx.beginPath()
+  ctx.moveTo(x1, y1)
+  ctx.lineTo(x2, y2)
+  ctx.stroke()
+
+  // arrowhead
+  ctx.beginPath()
+  ctx.moveTo(x2, y2)
+  ctx.lineTo(x2 - hw * Math.cos(angle - Math.PI / 7),
+             y2 - hw * Math.sin(angle - Math.PI / 7))
+  ctx.lineTo(x2 - hw * Math.cos(angle + Math.PI / 7),
+             y2 - hw * Math.sin(angle + Math.PI / 7))
+  ctx.closePath()
+  ctx.fillStyle = color
+  ctx.globalCompositeOperation = 'source-over'
+  ctx.fill()
+}
+
+// ── Mouse events ────────────────────────────────────────────────────────
+canvas.addEventListener('mousedown', e => {
+  if (!annotating) return
+  if (tool === 'text') { handleTextClick(e); return }
+  finishText()
+
+  pushStroke()
+  drawing = true
+  startX  = e.clientX
+  startY  = e.clientY
+  snapshot = ctx.getImageData(0, 0, canvas.width, canvas.height)
+
+  setupCtx()
+  ctx.beginPath()
+  ctx.moveTo(startX, startY)
+})
+
+canvas.addEventListener('mousemove', e => {
+  if (!drawing) return
+  const x = e.clientX, y = e.clientY
+
+  if (tool === 'pen' || tool === 'eraser') {
+    ctx.lineTo(x, y)
+    ctx.stroke()
+    return
+  }
+
+  // Shape preview — restore snapshot then redraw
+  ctx.putImageData(snapshot, 0, 0)
+  setupCtx()
+
+  if (tool === 'line') {
+    ctx.beginPath()
+    ctx.moveTo(startX, startY)
+    ctx.lineTo(x, y)
+    ctx.stroke()
+  } else if (tool === 'rect') {
+    ctx.strokeRect(startX, startY, x - startX, y - startY)
+  } else if (tool === 'circle') {
+    const rx = (x - startX) / 2, ry = (y - startY) / 2
+    ctx.beginPath()
+    ctx.ellipse(startX + rx, startY + ry, Math.abs(rx), Math.abs(ry), 0, 0, Math.PI * 2)
+    ctx.stroke()
+  } else if (tool === 'arrow') {
+    drawArrow(startX, startY, x, y)
+  }
+})
+
+canvas.addEventListener('mouseup', () => {
+  drawing = false
+  snapshot = null
+  ctx.globalCompositeOperation = 'source-over'
+})
+
+canvas.addEventListener('mouseleave', () => {
+  if (drawing) { drawing = false; snapshot = null }
+})
+
+// ── Text tool ──────────────────────────────────────────────────────────
+function handleTextClick(e) {
+  finishText()
+
+  textInput = document.createElement('textarea')
+  textInput.style.cssText = `
+    position: fixed;
+    left: ${e.clientX}px;
+    top:  ${e.clientY}px;
+    min-width: 120px;
+    min-height: 36px;
+    background: rgba(0,0,0,0.45);
+    color: ${color};
+    border: 1.5px solid ${color};
+    border-radius: 6px;
+    padding: 4px 8px;
+    font-size: ${Math.max(14, lineWidth * 2.5)}px;
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    font-weight: 600;
+    resize: both;
+    outline: none;
+    z-index: 99999;
+    backdrop-filter: blur(4px);
+  `
+  document.body.appendChild(textInput)
+  textInput.focus()
+
+  textInput.addEventListener('keydown', ev => {
+    if (ev.key === 'Escape') { finishText(); return }
+    if (ev.key === 'Enter' && !ev.shiftKey) { ev.preventDefault(); finishText() }
+  })
+}
+
+function finishText() {
+  if (!textInput) return
+  const val = textInput.value.trim()
+  if (val) {
+    pushStroke()
+    const x   = parseInt(textInput.style.left)
+    const y   = parseInt(textInput.style.top)
+    const sz  = Math.max(14, lineWidth * 2.5)
+    ctx.globalCompositeOperation = 'source-over'
+    ctx.font      = `600 ${sz}px -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif`
+    ctx.fillStyle = color
+    const lines   = val.split('\n')
+    lines.forEach((line, i) => ctx.fillText(line, x, y + sz * (i + 1)))
+  }
+  textInput.remove()
+  textInput = null
+}
+
+// Click outside text → commit
+document.addEventListener('mousedown', e => {
+  if (textInput && e.target !== textInput) finishText()
+})
+
+// Initial hint fade
+setTimeout(() => {
+  document.getElementById('hint').style.transition = 'opacity 1s'
+  document.getElementById('hint').style.opacity = '0'
+}, 4000)
+</script>
+</body>
+</html>

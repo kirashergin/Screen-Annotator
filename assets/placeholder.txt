@@ -1,0 +1,6 @@
+Для сборки с иконкой положи сюда:
+  icon.ico   — Windows (256x256)
+  icon.icns  — macOS
+  icon.png   — Linux (512x512)
+
+Без иконки сборка тоже работает — electron-builder использует дефолтную.
